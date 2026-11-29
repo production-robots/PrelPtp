@@ -303,6 +303,19 @@ ETimestampMode LoadTimestampModeSetting() {
   return (mode == 1) ? ETimestampMode::Software : ETimestampMode::Auto;
 }
 
+DWORD LoadManagementPortSetting(DWORD Default) {
+  HKEY key;
+  wchar_t key_name[0x80];
+  GetConfigurationKeyName(key_name, ARRAYSIZE(key_name));
+  if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, key_name, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+    return Default;
+
+  DWORD port = Default;
+  RegRead(key, L"ManagementPort", port);
+  RegCloseKey(key);
+  return (port <= 0xFFFF) ? port : Default;
+}
+
 bool ParseDomain(const wchar_t* Text, DWORD& out_Domain) {
   if (Text == nullptr)
     return false;

@@ -87,6 +87,7 @@
     <ClCompile Include="LabCaptureTests.cpp" />
     <ClCompile Include="MessagePathTests.cpp" />
     <ClCompile Include="FilterTests.cpp" />
+    <ClCompile Include="ManagementTests.cpp" />
     <ClCompile Include="PtpMessageTests.cpp" />
     <ClCompile Include="PtpSurveyTests.cpp" />
     <ClCompile Include="PtpTimeTests.cpp" />

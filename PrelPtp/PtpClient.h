@@ -7,6 +7,7 @@
 #include "..\PtpUtil\Bmca.h"
 #include "..\PtpUtil\MessagePath.h"
 #include "..\PtpUtil\Timestamp.h"
+#include "..\PtpUtil\Management.h"
 #include <mswsock.h>
 #include <timeprov.h>
 
@@ -70,6 +71,8 @@ private:
 
   HANDLE _event_thread;
   HANDLE _general_thread;
+  HANDLE _management_thread;
+  DWORD _management_port;         //0: no management socket (see Management.h)
 
   WSAEVENT _close_event;
   WSAEVENT _delay_request_event;
@@ -177,6 +180,19 @@ private:
   void MessageLoop(WORD Port, EMessageLoop Loop);
   ESocketResult RunSocket(SOCKET Socket, WORD Port, EMessageLoop Loop, bool& inout_SilenceLogged);
   DWORD ThreadProc(WORD Port, EMessageLoop Loop);
+
+  //read-only management for other programs on this computer (Management.h)
+  void GetManagementState(SManagementState& out_State) const;
+  //returns true if the provider is stopping
+  bool WaitForClose(DWORD TimeoutMs);
+  void ManagementLoop();
+  //returns true if the provider is stopping, false after a socket error
+  bool RunManagementSocket(SOCKET Socket);
+  DWORD ManagementThreadProc();
+
+  static DWORD WINAPI GManagementHandler(LPVOID This) {
+    return ((CPtpClient*)This)->ManagementThreadProc();
+  }
 
   static DWORD WINAPI GEventHandler(LPVOID This) {
     return ((CPtpClient*)This)->ThreadProc(PTP_EVENT_PORT, EMessageLoop::Event);

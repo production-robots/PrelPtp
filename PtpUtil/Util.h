@@ -180,6 +180,10 @@ bool LoadDisableDelayRequestSetting();
 enum class ETimestampMode { Auto = 0, Software = 1 };
 ETimestampMode LoadTimestampModeSetting();
 
+//Registry value "ManagementPort" (DWORD): the loopback UDP port of the read-only management socket
+//(see Management.h). Absent: Default. 0: no management socket. Not set by the setup program.
+DWORD LoadManagementPortSetting(DWORD Default);
+
 bool DeleteConfiguration();
 
 uint16_t Uniform();

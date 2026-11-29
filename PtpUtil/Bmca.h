@@ -76,6 +76,8 @@ public:
     uint8_t Domain;
     DWORD Address;            //IPv4, network byte order
     uint8_t TimeSource;
+    int16_t CurrentUtcOffset; //from the most recent Announce
+    uint8_t TimeFlags;        //leap61, leap59, currentUtcOffsetValid, ptpTimescale, timeTraceable, frequencyTraceable: bits 0 to 5
     uint16_t LastSequenceId;
     ULONGLONG IntervalMs;     //from the most recent Announce
     ULONGLONG LastTick;       //receipt time of the most recent Announce
@@ -121,6 +123,7 @@ public:
 
   //this provider's port identity (clock identity in wire order, port number in host order)
   void SetLocalPort(const PortIdentity& Port);
+  PortIdentity GetLocalPort() const;
 
   //forgets all foreign masters
   void Reset();

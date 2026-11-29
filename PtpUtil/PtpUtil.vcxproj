@@ -76,6 +76,7 @@
     <ClInclude Include="Bmca.h" />
     <ClInclude Include="WinTarget.h" />
     <ClInclude Include="Filter.h" />
+    <ClInclude Include="Management.h" />
     <ClInclude Include="MessagePath.h" />
     <ClInclude Include="PtpMonitor.h" />
     <ClInclude Include="Ptp.h" />
@@ -89,6 +90,7 @@
   <ItemGroup>
     <ClCompile Include="Bmca.cpp" />
     <ClCompile Include="Filter.cpp" />
+    <ClCompile Include="Management.cpp" />
     <ClCompile Include="MessagePath.cpp" />
     <ClCompile Include="PtpMonitor.cpp" />
     <ClCompile Include="Ptp.cpp" />

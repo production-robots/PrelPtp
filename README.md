@@ -177,6 +177,22 @@ Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Window
   Sort-Object TimeCreated | Format-Table TimeCreated, Id, LevelDisplayName, Message -Wrap
 ```
 
+### From another program
+
+Programs on the same computer can ask the provider for its PTP state with the PTP management messages of IEEE 1588-2008 clause 15, on a UDP port of the loopback interface: `127.0.0.1` port 320 by default (registry value `ManagementPort`). For example, a media application that signals its reference clock (SMPTE ST 2110-10, AMWA IS-04) needs to know the grandmaster and the domain, and whether the clock follows them. The messages are the ones that linuxptp's ptp4l answers on its read-only socket, so a program that reads ptp4l only needs another transport.
+
+The provider answers GET requests for DEFAULT_DATA_SET, CURRENT_DATA_SET, PARENT_DATA_SET, TIME_PROPERTIES_DATA_SET and PORT_DATA_SET, in any domain, with its own domain in the responses. Other management ids get the error NOT_SUPPORTED, and SET and COMMAND requests get no response. Nothing can be changed this way.
+
+| Data set | What it gives |
+|---|---|
+| PORT_DATA_SET | The port state: SLAVE when a master is selected and the measurements are fresh enough for w32time; UNCALIBRATED when a master is selected but the measurements are missing or too old (w32time is free-running); LISTENING without a master. |
+| PARENT_DATA_SET | The selected master's port, and its grandmaster: identity, priorities and clock quality. |
+| CURRENT_DATA_SET | Steps removed, and the offset from the master (the filter mean, slave minus master). |
+| TIME_PROPERTIES_DATA_SET | The selected master's `currentUtcOffset`, flags (`ptpTimescale`, `timeTraceable` and the others) and time source. |
+| DEFAULT_DATA_SET | This clock: slave only, one port, its clock identity and the domain. |
+
+The state describes what the provider measures. Whether the Windows Time service uses the samples depends on its other time providers: `w32tm /query /source` says which one it uses.
+
 ## Uninstalling
 
 Use **Uninstall** in the setup dialog, or Settings > Apps. It removes the provider, its configuration, the firewall rule (unless the Microsoft PTP client is selected, which needs it), the shortcut and the `C:\Program Files\PrelPtp` folder. It leaves the time source as it was, except when PREL PTP was the selected source: then it asks whether to enable the NTP client. If the setup program turned on the high accuracy settings, it puts back the earlier values (see [Windows Time tuning](#windows-time-tuning)).
@@ -194,6 +210,7 @@ The provider's configuration is in `HKLM\SYSTEM\CurrentControlSet\Services\W32Ti
 | `FilterLength` | DWORD | Number of measurements averaged, 1-20. Default 20. |
 | `TimestampMode` | DWORD | 0 or absent: hardware timestamps when available. 1: software timestamps only. Not shown in the dialog. |
 | `NoDelayRequest` | DWORD | 1: send no delay requests, so the path delay is not measured. An emergency override for special networks; logged as a warning at start-up. Not shown in the dialog. |
+| `ManagementPort` | DWORD | The loopback UDP port on which the provider answers PTP management GET requests (see [From another program](#from-another-program)). Absent: 320. 0: none. Not shown in the dialog. |
 
 `DllName`, `Enabled` and `InputProvider` are the standard w32time provider values. The `PreviousTuning` subkey holds the setup program's copy of the w32time settings from before it turned on high accuracy (see [Windows Time tuning](#windows-time-tuning)); don't edit them.
 
@@ -230,7 +247,7 @@ To try a new build, run the built `PrelPtpSetup.exe`; it installs its own PrelPt
 | Folder | Contents |
 |---|---|
 | `PrelPtp` | The provider DLL: the w32time time-provider interface (`PrelPtp.cpp`) and the client with its sockets and threads (`PtpClient.{h,cpp}`; there is a design note at the top of the header). |
-| `PtpUtil` | Static library shared by all the projects: PTP messages and time conversion (`Ptp`), the BMCA (`Bmca`), message handling (`MessagePath`), the delay request/response exchange (`SyncRequest`), the measurement filter (`Filter`), timestamps (`Timestamp`), configuration and adapters (`Util`), time-provider selection (`TimeProviders`), w32time tuning (`W32TimeTuning`), the setup's PTP monitor (`PtpMonitor`) and validation (`Validation`). |
+| `PtpUtil` | Static library shared by all the projects: PTP messages and time conversion (`Ptp`), the BMCA (`Bmca`), message handling (`MessagePath`), the delay request/response exchange (`SyncRequest`), the measurement filter (`Filter`), the management responses for other programs (`Management`), timestamps (`Timestamp`), configuration and adapters (`Util`), time-provider selection (`TimeProviders`), w32time tuning (`W32TimeTuning`), the setup's PTP monitor (`PtpMonitor`) and validation (`Validation`). |
 | `PrelPtpSetup` | The setup program: the dialog, installation (`Install`) and the firewall rule (`Firewall`). `MakeDocPages.ps1` turns the README and release notes into the web pages (in `DocPage.html`) that its buttons show. |
 | `PtpTests` | Unit tests (Microsoft C++ Unit Test Framework). |
 | `tools` | Diagnostic tools: `ts-probe` and `ptp-driver`. |
