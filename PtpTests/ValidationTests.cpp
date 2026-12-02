@@ -21,6 +21,7 @@ template<> inline std::wstring ToString<EValidationField>(const EValidationField
   case EValidationField::Domain: return L"Domain";
   case EValidationField::Grandmaster: return L"Grandmaster";
   case EValidationField::DelayRequestInterval: return L"DelayRequestInterval";
+  case EValidationField::ManagementPort: return L"ManagementPort";
   }
   return L"?";
 }
@@ -65,6 +66,33 @@ public:
     Assert::IsFalse(ParseDelayRequestInterval(L"1200ms", v));
     Assert::IsFalse(ParseDelayRequestInterval(L"-500", v));
     Assert::IsFalse(ParseDelayRequestInterval(L"12 00", v));
+  }
+};
+
+TEST_CLASS(ManagementPortText) {
+public:
+  TEST_METHOD(AcceptsRange) {
+    DWORD v = 0;
+    Assert::IsTrue(ParseManagementPort(L"320", v));
+    Assert::AreEqual((DWORD)320, v);
+    Assert::IsTrue(ParseManagementPort(L"1", v));
+    Assert::AreEqual((DWORD)1, v);
+    Assert::IsTrue(ParseManagementPort(L"65535", v));
+    Assert::AreEqual((DWORD)65535, v);
+    Assert::IsTrue(ParseManagementPort(L" 5320 ", v));
+    Assert::AreEqual((DWORD)5320, v);
+  }
+
+  TEST_METHOD(Rejects) {
+    DWORD v = 77;
+    Assert::IsFalse(ParseManagementPort(L"0", v), L"0 is not a port: the checkbox turns the interface off");
+    Assert::IsFalse(ParseManagementPort(L"65536", v));
+    Assert::IsFalse(ParseManagementPort(L"99999999999999999999", v));
+    Assert::IsFalse(ParseManagementPort(L"", v));
+    Assert::IsFalse(ParseManagementPort(nullptr, v));
+    Assert::IsFalse(ParseManagementPort(L"-320", v));
+    Assert::IsFalse(ParseManagementPort(L"3 20", v));
+    Assert::AreEqual((DWORD)77, v, L"unchanged on failure");
   }
 };
 
@@ -135,6 +163,8 @@ public:
     in.DomainText = L"127 - SMPTE ST 2059-2";
     in.IntervalText = L"1200";
     in.GrandmasterAddress = 0;
+    in.ManagementEnabled = true;
+    in.ManagementPortText = L"320";
     HearDomains({ 127 });
   }
 
@@ -203,6 +233,29 @@ public:
     in.IntervalText = L"50";
     Assert::IsFalse(Validate());
     AssertOnly(EValidationSeverity::Error, EValidationField::DelayRequestInterval);
+  }
+
+  TEST_METHOD(BadManagementPortIsAnError) {
+    for (const wchar_t* text : { L"0", L"65536", L"", L"x" }) {
+      in.ManagementPortText = text;
+      Assert::IsFalse(Validate(), text);
+      AssertOnly(EValidationSeverity::Error, EValidationField::ManagementPort);
+    }
+  }
+
+  TEST_METHOD(ManagementPortIsNotCheckedWhenOff) {
+    //the dialog disables the port while the checkbox is clear
+    in.ManagementEnabled = false;
+    in.ManagementPortText = L"0";
+    Assert::IsTrue(Validate());
+    Assert::AreEqual(0, r.Count, r.Count ? r.Issues[0].Message : L"");
+  }
+
+  TEST_METHOD(NtpIgnoresTheManagementPort) {
+    in.Provider = ETimeProvider::Ntp;
+    in.ManagementPortText = L"x";
+    Assert::IsTrue(Validate());
+    Assert::AreEqual(0, r.Count);
   }
 
   TEST_METHOD(ErrorsComeBeforeWarnings) {
@@ -487,6 +540,14 @@ public:
     in.AnnounceIntervalText = L"x";
     in.MulticastRx = false;
     in.MsPtpAvailability = EMsPtpAvailability::NoDll;
+    Assert::IsTrue(Validate());
+    Assert::AreEqual(0, r.Count, r.Count ? r.Issues[0].Message : L"");
+  }
+
+  TEST_METHOD(ManagementPortIsIgnored) {
+    //PrelPtp's: the dialog disables it for the Microsoft client
+    in.ManagementEnabled = true;
+    in.ManagementPortText = L"x";
     Assert::IsTrue(Validate());
     Assert::AreEqual(0, r.Count, r.Count ? r.Issues[0].Message : L"");
   }

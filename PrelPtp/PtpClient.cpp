@@ -282,7 +282,7 @@ DWORD CPtpClient::Start() {
   }
   _disable_delay_request = LoadDisableDelayRequestSetting();
   _timestamp_mode = LoadTimestampModeSetting();
-  _management_port = LoadManagementPortSetting(MANAGEMENT_PORT_DEFAULT);
+  _management_port = _config.ManagementPort;
   _timestamps = &_software_timestamps;
   _logged_source = nullptr;
   _logged_reason = nullptr;
@@ -363,6 +363,8 @@ DWORD CPtpClient::Start() {
     _management_thread = CreateThread(nullptr, 0, GManagementHandler, this, 0, nullptr);
     if (_management_thread == NULL)
       LogResult(GetLastError(), L"Create management thread");
+  } else {
+    LogInformation(L"Prel PTP provider: the management interface is off (setup program), so other programs cannot read the PTP state");
   }
 
   wchar_t version[0x20];

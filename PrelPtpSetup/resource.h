@@ -42,6 +42,11 @@
 #define IDC_README                      1032
 #define IDC_TUNING                      1033
 #define IDC_TUNING_NOTE                 1034
+#define IDC_MANAGEMENT_GROUP            1035
+#define IDC_MANAGEMENT                  1036
+#define IDC_MANAGEMENT_PORT_EDIT        1037
+#define IDC_MANAGEMENT_PORT             1038
+#define IDC_MANAGEMENT_PORT_NOTE        1039
 #define IDC_STATIC                      -1
 
 // Next default values for new objects
@@ -51,7 +56,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        136
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1035
+#define _APS_NEXT_CONTROL_VALUE         1040
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif

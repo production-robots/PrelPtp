@@ -13,7 +13,8 @@ VSF TR-10-1, AMWA IS-04). The messages are the ones that linuxptp's ptp4l answer
 socket, so a client of ptp4l only needs another transport.
 
 Registry value ManagementPort (DWORD) of the provider key: the port. Absent: 320, the PTP general
-port. 0: no management socket.
+port. 0: the management interface is off. The setup program sets it (its Management interface
+group); see SConfiguration::ManagementPort.
 
 Answered (GET only, sent to all clocks or to this clock):
   DEFAULT_DATA_SET          this clock: slave only, one port, clock class 255, its clock identity, the domain
@@ -66,9 +67,6 @@ enum class EPortState : uint8_t {
   Uncalibrated = 8,
   Slave = 9
 };
-
-//the default management port: the PTP general port, on the loopback interface
-static const DWORD MANAGEMENT_PORT_DEFAULT = PTP_GENERAL_PORT;
 
 //what the responses describe, collected by the provider for each request
 struct SManagementState {

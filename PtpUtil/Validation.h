@@ -13,13 +13,14 @@ they are skipped while that is not known. For PrelPtp that is the selected adapt
 PTP client chooses its own adapter, so for it every adapter the monitor listens on counts.
 
 The PTP settings are checked only when a PTP provider is selected: with NTP or None the dialog
-disables them, so a value there that can't be used must not stop the save.
+disables them, so a value there that can't be used must not stop the save. For the same reason the
+management port is checked only for PrelPtp, and only when the management interface is on.
 */
 
 enum class EValidationSeverity { Error, Warning };
 
 //the dialog field an issue is about, so the dialog can focus it
-enum class EValidationField { Provider, Adapter, Domain, Grandmaster, DelayRequestInterval, AnnounceInterval, MulticastRx };
+enum class EValidationField { Provider, Adapter, Domain, Grandmaster, DelayRequestInterval, AnnounceInterval, MulticastRx, ManagementPort };
 
 struct SValidationIssue {
   EValidationSeverity Severity;
@@ -60,6 +61,10 @@ struct SValidationInput {
   DWORD GrandmasterAddress;         //IPv4, network byte order. 0 = automatic (PrelPtp: BMCA; Microsoft client: any master)
   STraffic Traffic;                 //on the selected adapter (PrelPtp)
 
+  //PrelPtp's management interface (Management.h)
+  bool ManagementEnabled;
+  const wchar_t* ManagementPortText;      //as typed
+
   //the Microsoft PTP client
   EMsPtpAvailability MsPtpAvailability;
   const wchar_t* AnnounceIntervalText;    //ms, as typed
@@ -78,11 +83,19 @@ static const DWORD MAX_DELAY_REQUEST_INTERVAL = 10000;
 static const DWORD MIN_ANNOUNCE_INTERVAL = 125;
 static const DWORD MAX_ANNOUNCE_INTERVAL = 16000;
 
+//PrelPtp's management interface: a UDP port of 127.0.0.1. 0 is not a port: the checkbox turns the
+//interface off.
+static const DWORD MIN_MANAGEMENT_PORT = 1;
+static const DWORD MAX_MANAGEMENT_PORT = 65535;
+
 //decimal digits with optional surrounding spaces, MIN_DELAY_REQUEST_INTERVAL..MAX_DELAY_REQUEST_INTERVAL
 bool ParseDelayRequestInterval(const wchar_t* Text, DWORD& out_Interval);
 
 //the same, MIN_ANNOUNCE_INTERVAL..MAX_ANNOUNCE_INTERVAL
 bool ParseAnnounceInterval(const wchar_t* Text, DWORD& out_Interval);
+
+//the same, MIN_MANAGEMENT_PORT..MAX_MANAGEMENT_PORT
+bool ParseManagementPort(const wchar_t* Text, DWORD& out_Port);
 
 //nullptr if Address (network byte order) can be a PTP master's unicast address, or is 0 (automatic).
 //Otherwise why not: "a multicast address", "a loopback address"...

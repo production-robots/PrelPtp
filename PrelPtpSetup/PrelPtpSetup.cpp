@@ -299,7 +299,8 @@ Time provider
 One of PrelPtp, the Microsoft PTP client (ptpprov.dll), the Windows NTP client or none, chosen
 with radio buttons: two PTP providers can't run together, and w32time would combine PTP and NTP.
 The PTP settings are enabled for either PTP provider, the "MS ptpprov parameters" group only for
-the Microsoft PTP client. The adapter list stays enabled throughout: it shows what is heard.
+the Microsoft PTP client, and the management interface group only for PrelPtp (see "Management
+interface"). The adapter list stays enabled throughout: it shows what is heard.
 The Microsoft PTP client is offered only where it works (CheckMsPtpAvailability); otherwise its
 button is disabled and the group says why.
 */
@@ -332,6 +333,10 @@ static void UpdateProviderControls(HWND Dlg) {
       IDC_DRINTERVAL_LABEL, IDC_DRINTERVAL_EDIT, IDC_DRINTERVAL, IDC_DRINTERVAL_UNITS, IDC_DEFAULT_DRINTERVAL_BUTTON }, ptp);
   EnableWindows(Dlg,
     { IDC_MSPTP_GROUP, IDC_MULTICAST_RX, IDC_MULTICAST_TX, IDC_ANNOUNCE_LABEL, IDC_ANNOUNCE_EDIT, IDC_ANNOUNCE_UNITS }, ms_ptp);
+  bool prel_ptp = (provider == ETimeProvider::PrelPtp);
+  bool management = prel_ptp && (IsDlgButtonChecked(Dlg, IDC_MANAGEMENT) == BST_CHECKED);
+  EnableWindows(Dlg, { IDC_MANAGEMENT_GROUP, IDC_MANAGEMENT }, prel_ptp);
+  EnableWindows(Dlg, { IDC_MANAGEMENT_PORT_EDIT, IDC_MANAGEMENT_PORT, IDC_MANAGEMENT_PORT_NOTE }, management);
   //ptpprov's choice among the masters it accepts is not the IEEE 1588 BMCA (seen in testing)
   SetDlgItemText(Dlg, IDC_BMCA_BUTTON, ms_ptp ? L"&Any master" : L"&BMCA");
   SetDlgItemText(Dlg, IDC_GRANDMASTER_HINT, ms_ptp ? L"0.0.0.0 = any master" : L"0.0.0.0 = automatic (BMCA)");
@@ -340,6 +345,27 @@ static void UpdateProviderControls(HWND Dlg) {
 void SetDefaultDri(HWND Dlg) {
   DWORD dri = (SelectedProvider(Dlg) == ETimeProvider::MsPtp) ? DEFAULT_MS_PTP_DELAY_POLL_INTERVAL : DEFAULT_DRI;
   SendMessage(GetDlgItem(Dlg, IDC_DRINTERVAL), UDM_SETPOS32, 0, dri);
+}
+
+/*
+Management interface
+
+PrelPtp answers read-only PTP management requests from other programs on this computer, on a UDP
+port of 127.0.0.1 (Management.h). The checkbox turns the interface on or off; while it is on, the
+port can be changed. Registry value ManagementPort: the port, or 0 for off. A new installation, and
+an installation from before this setting existed (no value), has it on, on port 320. The controls
+are enabled only while PrelPtp is selected, and OK saves them with PrelPtp's other settings
+whichever provider is selected.
+*/
+static void InitialiseManagement(HWND Dlg) {
+  SDlgContext* context = GetContext(Dlg);
+  DWORD port = context->Installed ? context->InitialConfig.ManagementPort : DEFAULT_MANAGEMENT_PORT;
+  CheckDlgButton(Dlg, IDC_MANAGEMENT, (port != 0) ? BST_CHECKED : BST_UNCHECKED);
+  HWND up_down = GetDlgItem(Dlg, IDC_MANAGEMENT_PORT);
+  SendMessage(up_down, UDM_SETRANGE32, MIN_MANAGEMENT_PORT, MAX_MANAGEMENT_PORT);
+  //while it is off, the port it would use if turned on
+  SendMessage(up_down, UDM_SETPOS32, 0, (port != 0) ? port : DEFAULT_MANAGEMENT_PORT);
+  SendMessage(GetDlgItem(Dlg, IDC_MANAGEMENT_PORT_EDIT), EM_LIMITTEXT, 5, 0);
 }
 
 /*
@@ -898,6 +924,7 @@ struct SEnteredText {
   wchar_t Domain[0x40];
   wchar_t Interval[0x20];
   wchar_t AnnounceInterval[0x20];
+  wchar_t ManagementPort[0x20];
 };
 
 static void GetEnteredText(HWND Dlg, SEnteredText& out_Text) {
@@ -905,6 +932,7 @@ static void GetEnteredText(HWND Dlg, SEnteredText& out_Text) {
   GetWindowText(GetDlgItem(Dlg, IDC_DOMAIN), out_Text.Domain, ARRAYSIZE(out_Text.Domain));
   GetWindowText(GetDlgItem(Dlg, IDC_DRINTERVAL_EDIT), out_Text.Interval, ARRAYSIZE(out_Text.Interval));
   GetWindowText(GetDlgItem(Dlg, IDC_ANNOUNCE_EDIT), out_Text.AnnounceInterval, ARRAYSIZE(out_Text.AnnounceInterval));
+  GetWindowText(GetDlgItem(Dlg, IDC_MANAGEMENT_PORT_EDIT), out_Text.ManagementPort, ARRAYSIZE(out_Text.ManagementPort));
 }
 
 static DWORD GetGrandmasterAddress(HWND Dlg) {
@@ -986,6 +1014,20 @@ static SPtpSettings PtpSettingsToSave(SDlgContext* Context, ETimeProvider Provid
   return s;
 }
 
+//the ManagementPort to save (see "Management interface"): 0 when the checkbox is clear. A port that
+//isn't valid is possible only while PrelPtp is not selected (CheckConfiguration checks it otherwise):
+//then what the dialog opened with, or the default if the interface was off.
+static DWORD ManagementPortToSave(HWND Dlg, const SEnteredText& Text) {
+  if (IsDlgButtonChecked(Dlg, IDC_MANAGEMENT) != BST_CHECKED)
+    return 0;
+  DWORD port;
+  if (ParseManagementPort(Text.ManagementPort, port))
+    return port;
+  SDlgContext* context = GetContext(Dlg);
+  port = context->Installed ? context->InitialConfig.ManagementPort : 0;
+  return (port != 0) ? port : DEFAULT_MANAGEMENT_PORT;
+}
+
 static void FocusField(HWND Dlg, EValidationField Field) {
   int id = 0;
   switch (Field) {
@@ -996,6 +1038,7 @@ static void FocusField(HWND Dlg, EValidationField Field) {
   case EValidationField::DelayRequestInterval: id = IDC_DRINTERVAL_EDIT; break;
   case EValidationField::AnnounceInterval: id = IDC_ANNOUNCE_EDIT; break;
   case EValidationField::MulticastRx: id = IDC_MULTICAST_RX; break;
+  case EValidationField::ManagementPort: id = IDC_MANAGEMENT_PORT_EDIT; break;
   }
   HWND control = GetDlgItem(Dlg, id);
   if (control == NULL)
@@ -1025,6 +1068,8 @@ static bool CheckConfiguration(HWND Dlg, const SEnteredText& Text) {
   in.DomainText = Text.Domain;
   in.IntervalText = Text.Interval;
   in.GrandmasterAddress = GetGrandmasterAddress(Dlg);
+  in.ManagementEnabled = (IsDlgButtonChecked(Dlg, IDC_MANAGEMENT) == BST_CHECKED);
+  in.ManagementPortText = Text.ManagementPort;
 
   int adapter = SelectedAdapter(Dlg);
   if (adapter >= 0) {
@@ -1172,6 +1217,7 @@ void InitialiseDialog(HWND Dlg) {
     EnableWindow(GetDlgItem(Dlg, IDC_PROVIDER_MSPTP), FALSE);
     SetDlgItemText(Dlg, IDC_MSPTP_NOTE, MsPtpAvailabilityText(context->MsPtpAvailability));
   }
+  InitialiseManagement(Dlg);
   UpdateProviderControls(Dlg);
   InitialiseTuning(Dlg);
 
@@ -1270,6 +1316,7 @@ void DlgSaveConfiguration(HWND Dlg) {
   config.DelayRequestInterval = prel_ptp.DelayRequestInterval;
   config.GrandmasterAddress = prel_ptp.GrandmasterAddress;
   config.DomainNumber = prel_ptp.DomainNumber;
+  config.ManagementPort = ManagementPortToSave(Dlg, entered);
 
   HRESULT hr = AddFirewallRule();
   if (FAILED(hr)) {
@@ -1378,6 +1425,11 @@ INT_PTR CALLBACK DialogProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case IDC_DEFAULT_DRINTERVAL_BUTTON:
       SetDefaultDri(hDlg);
+      return TRUE;
+
+    case IDC_MANAGEMENT:
+      if (HIWORD(wParam) == BN_CLICKED)
+        UpdateProviderControls(hDlg);
       return TRUE;
 
     case IDCANCEL:

@@ -202,6 +202,8 @@ bool SaveConfiguration(const SConfiguration& Config) {
     RegWrite(key, L"AdapterName", Config.AdapterName);
     RegWrite(key, L"FilterLength", Config.FilterLength);
     RegWrite(key, L"DelayRequestInterval", Config.DelayRequestInterval);
+    //0: the management interface is off
+    RegWrite(key, L"ManagementPort", Config.ManagementPort);
 
     //values whose absence means something must be deleted, not left with an old setting
 
@@ -271,6 +273,13 @@ bool LoadConfiguration(SConfiguration& out_Config) {
       out_Config.GrandmasterAddress = addr.S_un.S_addr;
   }
 
+  //the management interface: absent means on, on the default port, as in installations from before
+  //this value existed
+  out_Config.ManagementPort = DEFAULT_MANAGEMENT_PORT;
+  DWORD management_port;
+  if (RegRead(key, L"ManagementPort", management_port) && (management_port <= 0xFFFF))
+    out_Config.ManagementPort = management_port;
+
   RegCloseKey(key);
   return true;
 }
@@ -301,19 +310,6 @@ ETimestampMode LoadTimestampModeSetting() {
   RegRead(key, L"TimestampMode", mode);
   RegCloseKey(key);
   return (mode == 1) ? ETimestampMode::Software : ETimestampMode::Auto;
-}
-
-DWORD LoadManagementPortSetting(DWORD Default) {
-  HKEY key;
-  wchar_t key_name[0x80];
-  GetConfigurationKeyName(key_name, ARRAYSIZE(key_name));
-  if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, key_name, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
-    return Default;
-
-  DWORD port = Default;
-  RegRead(key, L"ManagementPort", port);
-  RegCloseKey(key);
-  return (port <= 0xFFFF) ? port : Default;
 }
 
 bool ParseDomain(const wchar_t* Text, DWORD& out_Domain) {
