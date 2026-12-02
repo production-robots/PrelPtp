@@ -92,7 +92,7 @@ static const wchar_t* LoopName(WORD Port) {
 }
 
 CPtpClient::CPtpClient(const TimeProvSysCallbacks* ATpCallbacks):
-  _event_thread(NULL), _general_thread(NULL),
+  _event_thread(NULL), _general_thread(NULL), _management_thread(NULL), _management_port(0),
   _close_event(WSACreateEvent()), _delay_request_event(WSACreateEvent()),
   _delay_request_timer(nullptr),
   _address_notification(NULL), _interface_notification(NULL), _if_index(0),
@@ -282,6 +282,7 @@ DWORD CPtpClient::Start() {
   }
   _disable_delay_request = LoadDisableDelayRequestSetting();
   _timestamp_mode = LoadTimestampModeSetting();
+  _management_port = _config.ManagementPort;
   _timestamps = &_software_timestamps;
   _logged_source = nullptr;
   _logged_reason = nullptr;
@@ -357,6 +358,15 @@ DWORD CPtpClient::Start() {
     return result;
   }
 
+  //optional: the provider works without it
+  if (_management_port != 0) {
+    _management_thread = CreateThread(nullptr, 0, GManagementHandler, this, 0, nullptr);
+    if (_management_thread == NULL)
+      LogResult(GetLastError(), L"Create management thread");
+  } else {
+    LogInformation(L"Prel PTP provider: the management interface is off (setup program), so other programs cannot read the PTP state");
+  }
+
   wchar_t version[0x20];
   FormatVersion(version, ARRAYSIZE(version));
   if (!_disable_delay_request) {
@@ -388,12 +398,14 @@ void CPtpClient::Stop() {
 
   WSASetEvent(_close_event);
 
-  HANDLE threads[2];
+  HANDLE threads[3];
   DWORD thread_count(0);
   if (_event_thread != NULL)
     threads[thread_count++] = _event_thread;
   if (_general_thread != NULL)
     threads[thread_count++] = _general_thread;
+  if (_management_thread != NULL)
+    threads[thread_count++] = _management_thread;
 
   if (thread_count) {
     if (WaitForMultipleObjects(thread_count, threads, TRUE, CLOSE_TIMEOUT) != WAIT_OBJECT_0)
@@ -402,6 +414,7 @@ void CPtpClient::Stop() {
       CloseHandle(threads[i]);
     _event_thread = NULL;
     _general_thread = NULL;
+    _management_thread = NULL;
     LogInformation(L"Prel PTP provider stopped");
   }
 }
@@ -1150,5 +1163,158 @@ void CPtpClient::OnMasterChanged() {
     LogWarning(_message_path.Pinned()
       ? L"Prel PTP provider: Announce messages from the configured PTP master have stopped"
       : L"Prel PTP provider: no PTP master. Announce messages from the selected master have stopped and no other master qualifies.");
+  }
+}
+
+void CPtpClient::GetManagementState(SManagementState& out_State) const {
+  ZeroMemory(&out_State, sizeof(out_State));
+  out_State.ClockIdentity = _bmca.GetLocalPort().clockIdentity;
+  out_State.Domain = (_config.DomainNumber <= 255) ? (uint8_t)_config.DomainNumber : 0;
+
+  CBmca::SForeignMaster master;
+  if (_bmca.GetSelected(master)) {
+    out_State.HaveMaster = true;
+    out_State.Domain = master.Domain;
+    out_State.Parent = master.Dataset.Sender;
+    out_State.GrandmasterIdentity = master.Dataset.GrandmasterIdentity;
+    out_State.GrandmasterPriority1 = master.Dataset.Priority1;
+    out_State.GrandmasterClockClass = master.Dataset.ClockClass;
+    out_State.GrandmasterClockAccuracy = master.Dataset.ClockAccuracy;
+    out_State.GrandmasterOffsetScaledLogVariance = master.Dataset.OffsetScaledLogVariance;
+    out_State.GrandmasterPriority2 = master.Dataset.Priority2;
+    out_State.StepsRemoved = master.Dataset.StepsRemoved;
+    out_State.CurrentUtcOffset = master.CurrentUtcOffset;
+    out_State.TimeFlags = master.TimeFlags;
+    out_State.TimeSource = master.TimeSource;
+  }
+
+  //fresh: what GetSamples would give to w32time
+  int64_t mean(0);
+  ULONGLONG age_ms(0);
+  if (_filter.GetMean(mean, &age_ms) && (age_ms <= _stale_limit_ms)) {
+    out_State.Fresh = true;
+    out_State.OffsetNs = mean;
+  }
+}
+
+bool CPtpClient::WaitForClose(DWORD TimeoutMs) {
+  return WSAWaitForMultipleEvents(1, &_close_event, FALSE, TimeoutMs, FALSE) == WSA_WAIT_EVENT_0;
+}
+
+DWORD CPtpClient::ManagementThreadProc() {
+  while (true) {
+    try {
+      ManagementLoop();
+      return 0;
+    }
+    catch (...) {
+      LogError(L"Prel PTP provider: unexpected error in the management loop. Restarting it.");
+    }
+    if (WaitForClose(BACKOFF_MIN_MS))
+      return 0;
+  }
+}
+
+void CPtpClient::ManagementLoop() {
+  DWORD backoff_ms(BACKOFF_MIN_MS);
+  DWORD logged_error(NOERROR);
+  bool listening_logged(false);
+
+  while (true) {
+    SocketHandle sock(socket(AF_INET, SOCK_DGRAM, 0));
+    DWORD result = sock ? NOERROR : WSAGetLastError();
+    if (result == NOERROR) {
+      //no other program can bind the port while the provider has it
+      BOOL exclusive = TRUE;
+      SOCKADDR_IN local;
+      ZeroMemory(&local, sizeof(local));
+      local.sin_family = AF_INET;
+      local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      local.sin_port = htons((u_short)_management_port);
+      if ((setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&exclusive, sizeof(exclusive)) == SOCKET_ERROR) ||
+        (bind(sock, (const sockaddr*)&local, sizeof(local)) == SOCKET_ERROR))
+        result = WSAGetLastError();
+    }
+
+    if (result != NOERROR) {
+      if (result != logged_error) {
+        wchar_t hint[0x80];
+        StringCchPrintf(hint, ARRAYSIZE(hint), L"Open the management socket on 127.0.0.1 port %lu (will retry)", _management_port);
+        LogResult(result, hint);
+        logged_error = result;
+        listening_logged = false;
+      }
+      if (WaitForClose(backoff_ms))
+        return;
+      backoff_ms = NextBackoff(backoff_ms);
+      continue;
+    }
+
+    if (!listening_logged) {
+      LogFormat(EVENTLOG_INFORMATION_TYPE, L"Prel PTP provider: answering PTP management GET requests on 127.0.0.1 port %lu", _management_port);
+      listening_logged = true;
+    }
+    logged_error = NOERROR;
+    backoff_ms = BACKOFF_MIN_MS;
+
+    if (RunManagementSocket(sock))
+      return;
+    sock.Close();
+    if (WaitForClose(backoff_ms))
+      return;
+    backoff_ms = NextBackoff(backoff_ms);
+  }
+}
+
+bool CPtpClient::RunManagementSocket(SOCKET Socket) {
+  EventHandle select_event;
+  if (!select_event) {
+    LogResult(WSAGetLastError(), L"Create management socket event");
+    return false;
+  }
+
+  WSAEVENT events[2] = { select_event, _close_event };
+  uint8_t request[MAX_PTP_PACKET_SIZE];
+  uint8_t response[MAX_PTP_PACKET_SIZE];
+
+  while (true) {
+    //also makes the socket non-blocking
+    if (WSAEventSelect(Socket, select_event, FD_READ) == SOCKET_ERROR) {
+      LogResult(WSAGetLastError(), L"Select management socket events");
+      return false;
+    }
+
+    DWORD wait_result = WSAWaitForMultipleEvents(2, events, FALSE, WSA_INFINITE, FALSE);
+    if (wait_result == WSA_WAIT_EVENT_0 + 1)
+      return true;
+    if (wait_result != WSA_WAIT_EVENT_0) {
+      LogResult(WSAGetLastError(), L"Wait in management loop");
+      return false;
+    }
+    WSAResetEvent(select_event);
+
+    //every request that is waiting
+    while (true) {
+      SOCKADDR_IN from;
+      int from_length = sizeof(from);
+      int size = recvfrom(Socket, (char*)request, sizeof(request), 0, (sockaddr*)&from, &from_length);
+      if (size == SOCKET_ERROR) {
+        int err(WSAGetLastError());
+        if (err == WSAEWOULDBLOCK)
+          break;
+        //WSAEMSGSIZE: too long for a management GET. WSAECONNRESET: ICMP port unreachable from a
+        //response to a requester that has gone.
+        if ((err == WSAEMSGSIZE) || (err == WSAECONNRESET))
+          continue;
+        LogResult(err, L"Receive a management request");
+        return false;
+      }
+
+      SManagementState state;
+      GetManagementState(state);
+      int length = ManagementResponse(request, size, state, response, sizeof(response));
+      if (length > 0)
+        sendto(Socket, (const char*)response, length, 0, (const sockaddr*)&from, from_length);
+    }
   }
 }

@@ -124,6 +124,11 @@ void CBmca::SetLocalPort(const PortIdentity& Port) {
     _masters[i].Dataset.Receiver = Port;
 }
 
+PortIdentity CBmca::GetLocalPort() const {
+  TSRWSharedLock l(_lock);
+  return _local;
+}
+
 void CBmca::Reset() {
   TSRWExclusiveLock l(_lock);
   _count = 0;
@@ -236,6 +241,9 @@ CBmca::EAnnounceResult CBmca::OnAnnounce(const CommonMsgHeader& Header, const An
   m.LastSequenceId = Header.sequenceId;
   m.Address = Address;
   m.TimeSource = Announce.timeSource;
+  m.CurrentUtcOffset = Announce.currentUTCOffset;
+  m.TimeFlags = (uint8_t)((Header.leap61 ? 0x01 : 0) | (Header.leap59 ? 0x02 : 0) | (Header.currentUtcOffsetValid ? 0x04 : 0) |
+    (Header.ptpTimescale ? 0x08 : 0) | (Header.timeTraceable ? 0x10 : 0) | (Header.frequencyTraceable ? 0x20 : 0));
   m.IntervalMs = AnnounceIntervalMs(Header.logMessageInterval);
   m.Dataset.Priority1 = Announce.grandmasterPriority1;
   m.Dataset.ClockClass = Announce.grandmasterClockQuality.clockClass;

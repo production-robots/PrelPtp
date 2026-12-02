@@ -132,12 +132,19 @@ bool GetAdapterList(IpAddressEntry* out_AddressList, DWORD& inout_Count);
 //number of measurements averaged when the registry has no usable "FilterLength" (CFilter::MAX_LENGTH)
 static const DWORD DEFAULT_FILTER_LENGTH = 20;
 
+//the loopback UDP port of the read-only management interface (Management.h) when the registry has no
+//"ManagementPort": the PTP general port
+static const DWORD DEFAULT_MANAGEMENT_PORT = 320;
+
 struct SConfiguration {
   TAdapterName AdapterName;
   DWORD GrandmasterAddress;   //IPv4, network byte order. 0: select the master automatically (BMCA)
   DWORD FilterLength;
   DWORD DelayRequestInterval; //1200ms default
   DWORD DomainNumber;   //PTP domain to accept (0-255), or PTP_DOMAIN_ANY. Registry value "DomainNumber", absent = any.
+  //the loopback UDP port of the read-only management interface (Management.h), 1-65535, or 0 when it is
+  //off. Registry value "ManagementPort", absent (or not a port) = DEFAULT_MANAGEMENT_PORT.
+  DWORD ManagementPort;
 };
 
 static const DWORD PTP_DOMAIN_ANY = 0xFFFFFFFF;

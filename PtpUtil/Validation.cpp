@@ -21,7 +21,7 @@ const SValidationIssue* SValidationResult::First(EValidationSeverity Severity) c
 }
 
 //decimal digits with optional surrounding spaces, Min..Max
-static bool ParseMilliseconds(const wchar_t* Text, DWORD Min, DWORD Max, DWORD& out_Value) {
+static bool ParseWholeNumber(const wchar_t* Text, DWORD Min, DWORD Max, DWORD& out_Value) {
   if (Text == nullptr)
     return false;
   const wchar_t* p = Text;
@@ -47,11 +47,15 @@ static bool ParseMilliseconds(const wchar_t* Text, DWORD Min, DWORD Max, DWORD& 
 }
 
 bool ParseDelayRequestInterval(const wchar_t* Text, DWORD& out_Interval) {
-  return ParseMilliseconds(Text, MIN_DELAY_REQUEST_INTERVAL, MAX_DELAY_REQUEST_INTERVAL, out_Interval);
+  return ParseWholeNumber(Text, MIN_DELAY_REQUEST_INTERVAL, MAX_DELAY_REQUEST_INTERVAL, out_Interval);
 }
 
 bool ParseAnnounceInterval(const wchar_t* Text, DWORD& out_Interval) {
-  return ParseMilliseconds(Text, MIN_ANNOUNCE_INTERVAL, MAX_ANNOUNCE_INTERVAL, out_Interval);
+  return ParseWholeNumber(Text, MIN_ANNOUNCE_INTERVAL, MAX_ANNOUNCE_INTERVAL, out_Interval);
+}
+
+bool ParseManagementPort(const wchar_t* Text, DWORD& out_Port) {
+  return ParseWholeNumber(Text, MIN_MANAGEMENT_PORT, MAX_MANAGEMENT_PORT, out_Port);
 }
 
 const wchar_t* GrandmasterAddressProblem(DWORD Address) {
@@ -242,6 +246,12 @@ bool ValidateConfiguration(const SValidationInput& In, SValidationResult& out_Re
     Add(r, E, EValidationField::AnnounceInterval,
       L"The announce interval must be a whole number of milliseconds from %u to %u.",
       MIN_ANNOUNCE_INTERVAL, MAX_ANNOUNCE_INTERVAL);
+
+  DWORD port;
+  if (prel_ptp && In.ManagementEnabled && !ParseManagementPort(In.ManagementPortText, port))
+    Add(r, E, EValidationField::ManagementPort,
+      L"The management port must be a whole number from %u to %u. To turn the management interface off, clear its checkbox.",
+      MIN_MANAGEMENT_PORT, MAX_MANAGEMENT_PORT);
 
   //---- warnings: the configuration can be saved, but probably won't work as intended
 
