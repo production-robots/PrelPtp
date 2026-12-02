@@ -2,7 +2,7 @@
 
 A PTP (IEEE 1588) time provider for the Windows Time service.
 
-## Unreleased
+## 2.0.4
 
 - Other programs on the computer can read the PTP state (the port state, the grandmaster, the domain, the offset and the time properties) with PTP management GET requests on the loopback interface, `127.0.0.1` port 320 by default. The new **PREL PTP management interface** group of the setup dialog turns this on or off (on by default) and sets the port. Registry value `ManagementPort`: the port, or 0 for off.
 
